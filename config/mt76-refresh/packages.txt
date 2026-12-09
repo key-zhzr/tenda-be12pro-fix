@@ -1,6 +1,7 @@
 # Packages installed on the router (apk names, 2026-12-09), all built into the image.
 # Left out: packages installed from their own files after flashing (bandix-plus,
-# bjut-autologin, OpenClash, iStore) and odhcpd-ipv6only, see deselect.txt.
+# bjut-autologin, OpenClash, iStore, UU booster), the kernel itself, kmod-iptables
+# (a dependency stub upstream has dropped) and odhcpd-ipv6only, see deselect.txt.
 airoha-en8811h-firmware
 apk-openssl
 base-files
@@ -40,7 +41,6 @@ iw
 jansson4
 jshn
 jsonfilter
-kernel
 kmod-asn1-decoder
 kmod-cfg80211
 kmod-crypto-aead
@@ -86,7 +86,6 @@ kmod-ipt-conntrack-extra
 kmod-ipt-core
 kmod-ipt-ipopt
 kmod-ipt-ipset
-kmod-iptables
 kmod-leds-gpio
 kmod-lib-crc-ccitt
 kmod-libphy
@@ -209,7 +208,6 @@ luci-app-firewall
 luci-app-mwan3
 luci-app-package-manager
 luci-app-sqm
-luci-app-uugamebooster
 luci-app-wol
 luci-base
 luci-compat
@@ -219,7 +217,6 @@ luci-i18n-firewall-zh-cn
 luci-i18n-mwan3-zh-cn
 luci-i18n-package-manager-zh-cn
 luci-i18n-sqm-zh-cn
-luci-i18n-uugamebooster-zh-cn
 luci-i18n-wol-zh-cn
 luci-lib-base
 luci-lib-ip
@@ -301,7 +298,6 @@ unzip
 urandom-seed
 urngd
 usign
-uugamebooster
 wifi-scripts
 wireguard-tools
 wireless-regdb
