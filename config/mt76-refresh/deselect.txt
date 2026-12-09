@@ -1,0 +1,4 @@
+# Default packages the image must not contain.
+
+# The router runs the full odhcpd, which ships the same files.
+odhcpd-ipv6only

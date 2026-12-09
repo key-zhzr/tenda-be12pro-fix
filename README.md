@@ -103,6 +103,22 @@ be12pro-netcheck.sh 120
 
 安装 mwan3 不会自动配置负载均衡；这版首先验证三口独立工作。启用 SQM 时需按 OpenWrt 的要求关闭与整形冲突的 flow offloading。
 
+## mt76 更新镜像（`build/mt76-refresh` 分支）
+
+官方快照构建停在旧版本时，用 `.github/workflows/mt76-refresh.yml` 自行编译带新无线驱动的镜像。推送该分支上的相关文件或手动触发后，并行产出两个镜像：
+
+- `a`：ImmortalWrt 指定提交原样。
+- `b`：再合入 ImmortalWrt 尚未合并的 OpenWrt 主线提交（mt76 及其依赖的 mac80211 / hostapd）。
+
+这个流程不应用上面的 AN8855 补丁，内核与官方构建保持一致。`config/mt76-refresh/` 里是全部输入：
+
+- `packages.txt`：路由器上已安装的软件包（apk 名），全部编进镜像；`deselect.txt` 列出要去掉的默认包。
+- `kernel.config`：沿用官方构建的内核调试选项，但不带 BTF。
+- `feeds.conf`：固定到具体提交的 feeds。
+- `flash-layout.env`：路由器闪存布局。内核分区只有 6 MiB，镜像构建本身不检查大小，流程最后会核对内核大小、可写层余量和软件包清单，任一不符即失败。
+
+自编译内核不能加载官方源里的内核模块，所以编译出的整套软件包随镜像一起作为产物保存。
+
 ## 验收与检查
 
 1. 三个有效 MAC 不同；三口同时 `carrier=1`、`speed=1000`。
@@ -118,6 +134,7 @@ be12pro-netcheck.sh 120
 ```bash
 IMMORTALWRT_SOURCE=/path/to/immortalwrt python3 tests/test_multiwan.py
 python3 tests/test_build_flow.py
+python3 tests/test_inventory_config.py
 bash scripts/prepare-source.sh /path/to/clean/immortalwrt multiwan
 ```
 

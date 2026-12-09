@@ -1,0 +1,180 @@
+name: Build BE12 Pro mt76 refresh
+
+on:
+  push:
+    branches: [build/mt76-refresh]
+    paths:
+      - .github/workflows/mt76-refresh.yml
+      - config/mt76-refresh/**
+      - scripts/configure-inventory.sh
+      - scripts/inventory-config.py
+      - scripts/merge-openwrt.sh
+      - scripts/check-image-limits.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: be12pro-mt76-refresh-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Image ${{ matrix.image }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ImmortalWrt as it is (mt76 2026-10-28).
+          - image: a
+            openwrt_merge_ref: ""
+          # Plus OpenWrt main up to the evening of 2026-12-08: mt76 2026-12-08
+          # and the mac80211/hostapd changes it depends on.
+          - image: b
+            openwrt_merge_ref: e023e22d31a727493aab5c73abddb5c2e82233cb
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      CCACHE_DIR: ${{ github.workspace }}/source/.ccache
+      CCACHE_COMPRESS: "true"
+      CCACHE_MAXSIZE: "3G"
+      IMMORTALWRT_REF: aea2f22457dddef7af401bf81397af40d66d53fa
+      OPENWRT_MERGE_REF: ${{ matrix.openwrt_merge_ref }}
+      CONFIG_DIR: ${{ github.workspace }}/control/config/mt76-refresh
+    steps:
+      - name: Checkout control files
+        uses: actions/checkout@v4
+        with:
+          path: control
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      # Full history: the firmware revision is counted from it and the merge needs it.
+      - name: Fetch ImmortalWrt
+        run: |
+          git clone --no-checkout https://github.com/immortalwrt/immortalwrt.git source
+          git -C source checkout --detach "$IMMORTALWRT_REF"
+
+      - name: Merge OpenWrt
+        if: matrix.openwrt_merge_ref != ''
+        run: bash control/scripts/merge-openwrt.sh "$PWD/source" "$OPENWRT_MERGE_REF"
+
+      - name: Initialize build environment
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang flex bison gawk gettext git \
+            libncurses-dev libssl-dev python3 python3-pyelftools python3-setuptools \
+            rsync swig unzip zlib1g-dev file wget curl ccache libelf-dev time patch \
+            perl ca-certificates gcc-multilib g++-multilib zstd bzip2 xz-utils \
+            gperf help2man pkgconf cmake autoconf automake libtool autopoint \
+            device-tree-compiler python3-ply python3-docutils libgmp-dev libmpc-dev libmpfr-dev
+          mkdir -p "$CCACHE_DIR"
+          ccache -M "$CCACHE_MAXSIZE"
+
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: source/dl
+          key: be12pro-mt76-refresh-dl-${{ matrix.image }}-${{ hashFiles('control/config/mt76-refresh/feeds.conf') }}-${{ env.IMMORTALWRT_REF }}
+          restore-keys: |
+            be12pro-mt76-refresh-dl-${{ matrix.image }}-
+            be12pro-mt76-refresh-dl-
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: source/.ccache
+          key: be12pro-mt76-refresh-ccache-${{ matrix.image }}-${{ github.run_id }}
+          restore-keys: |
+            be12pro-mt76-refresh-ccache-${{ matrix.image }}-
+            be12pro-mt76-refresh-ccache-
+
+      - name: Update and install feeds
+        working-directory: source
+        run: |
+          cp "$CONFIG_DIR/feeds.conf" feeds.conf
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure target and router package inventory
+        working-directory: source
+        run: bash ../control/scripts/configure-inventory.sh "$PWD" "$CONFIG_DIR"
+
+      - name: Download sources
+        working-directory: source
+        run: |
+          if ! make download -j"$(nproc)"; then
+            echo '::warning::Download stage failed; retrying serially with V=s'
+            make download -j1 V=s
+          fi
+
+      - name: Build firmware
+        working-directory: source
+        shell: bash
+        run: |
+          set -o pipefail
+          ccache --zero-stats || true
+          if ! make -j"$(nproc)"; then
+            echo '::warning::Parallel build failed; retrying serially with V=s'
+            make -j1 V=s
+          fi
+          ccache --show-stats || true
+
+      - name: Collect images and build metadata
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT=bin/targets/mediatek/filogic
+          DEST="${GITHUB_WORKSPACE}/artifact"
+          mkdir -p "$DEST" "${GITHUB_WORKSPACE}/packages"
+          find "$OUT" -maxdepth 1 -type f \
+            \( -name '*tenda_be12-pro*' -o -name 'profiles.json' \) -exec cp -v {} "$DEST/" \;
+          find "$DEST" -maxdepth 1 -name '*initramfs*' | grep -q .
+          find "$DEST" -maxdepth 1 -name '*sysupgrade*' | grep -q .
+          cp .config "$DEST/build.config"
+          ./scripts/diffconfig.sh > "$DEST/build.diffconfig"
+          cp build_dir/target-*/linux-mediatek_filogic/linux-*/.config "$DEST/kernel.config"
+          {
+            printf 'immortalwrt_ref=%s\nopenwrt_merge_ref=%s\n' "$IMMORTALWRT_REF" "$OPENWRT_MERGE_REF"
+            printf 'source_sha=%s\n' "$(git rev-parse HEAD)"
+            printf 'control_sha=%s\n' "$(git -C ../control rev-parse HEAD)"
+            for feed in feeds/*; do
+              [ -d "$feed/.git" ] || continue
+              printf 'feed_%s=%s\n' "${feed##*/}" "$(git -C "$feed" rev-parse HEAD)"
+            done
+            grep -E '^PKG_SOURCE_(DATE|VERSION)' package/kernel/mt76/Makefile | sed 's/^/mt76_/'
+          } > "$DEST/BUILD_INFO.txt"
+          (cd "$DEST" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          # Kernel modules only load on this kernel build, so its package set is kept with the image.
+          tar -C bin --zstd -cf "${GITHUB_WORKSPACE}/packages/packages.tar.zst" packages targets/mediatek/filogic/packages
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: be12pro-mt76-refresh-${{ matrix.image }}
+          path: artifact/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: be12pro-mt76-refresh-${{ matrix.image }}-packages
+          path: packages/packages.tar.zst
+          if-no-files-found: error
+          retention-days: 30
+
+      # After the uploads, so a rejected image can still be inspected.
+      - name: Check the image against the router
+        working-directory: source
+        run: |
+          python3 ../control/scripts/inventory-config.py verify-manifest "$PWD" \
+            "$CONFIG_DIR/packages.txt" "$CONFIG_DIR/deselect.txt" "$GITHUB_WORKSPACE"/artifact/*.manifest
+          python3 ../control/scripts/check-image-limits.py \
+            "$GITHUB_WORKSPACE"/artifact/*squashfs-sysupgrade.bin "$CONFIG_DIR/flash-layout.env"

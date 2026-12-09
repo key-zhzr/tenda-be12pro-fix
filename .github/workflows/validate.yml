@@ -37,3 +37,6 @@ jobs:
       - name: Patch variants and build-flow regression checks
         working-directory: control
         run: python3 tests/test_build_flow.py
+      - name: Router inventory and flash-layout regression checks
+        working-directory: control
+        run: python3 tests/test_inventory_config.py
