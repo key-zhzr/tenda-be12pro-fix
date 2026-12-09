@@ -33,8 +33,16 @@ make defconfig
 for key in TARGET_mediatek_filogic_DEVICE_tenda_be12-pro TARGET_ROOTFS_INITRAMFS IPV6; do
   grep -Fqx "CONFIG_$key=y" .config || { echo "Missing target option: $key" >&2; exit 1; }
 done
+# defconfig drops the "is not set" line of an option whose dependencies are unmet,
+# so a disabled option is checked by its symbol having no value.
 while IFS= read -r option; do
-  grep -Fqx -- "$option" .config || { echo "Kernel option not applied: $option" >&2; exit 1; }
+  if [[ $option == "# "* ]]; then
+    symbol=${option#"# "}
+    symbol=${symbol%" is not set"}
+    ! grep -q "^$symbol=" .config || { echo "Kernel option still enabled: $symbol" >&2; exit 1; }
+  else
+    grep -Fqx -- "$option" .config || { echo "Kernel option not applied: $option" >&2; exit 1; }
+  fi
 done < <(kernel_config)
 "${INVENTORY[@]}" verify-config "$SOURCE" "${LISTS[@]}"
 ./scripts/diffconfig.sh
