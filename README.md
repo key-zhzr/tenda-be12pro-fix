@@ -113,7 +113,7 @@ be12pro-netcheck.sh 120
 这个流程不应用上面的 AN8855 补丁，内核与官方构建保持一致。`config/mt76-refresh/` 里是全部输入：
 
 - `packages.txt`：路由器上已安装的软件包（apk 名），全部编进镜像；`deselect.txt` 列出要去掉的默认包。
-- `kernel.config`：沿用官方构建的内核调试选项，但不带 BTF。
+- `options.config`：沿用官方构建的内核调试选项（不带 BTF），以及 LuCI 简体中文语言包。
 - `feeds.conf`：固定到具体提交的 feeds。
 - `flash-layout.env`：路由器闪存布局。内核分区只有 6 MiB，镜像构建本身不检查大小，流程最后会核对内核大小、可写层余量和软件包清单，任一不符即失败。
 

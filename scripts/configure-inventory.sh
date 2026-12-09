@@ -19,15 +19,15 @@ CONFIG_IPV6=y
 CONFIG_CCACHE=y
 EOF
 }
-kernel_config() {
-  grep -E '^(CONFIG_|# CONFIG_[A-Za-z0-9_]+ is not set$)' "$CONFIG_DIR/kernel.config"
+build_options() {
+  grep -E '^(CONFIG_|# CONFIG_[A-Za-z0-9_]+ is not set$)' "$CONFIG_DIR/options.config"
 }
 
 # The first pass builds the package index the apk names are resolved against.
 target_config > .config
 make defconfig
 selection=$("${INVENTORY[@]}" select "$SOURCE" "${LISTS[@]}")
-{ target_config; kernel_config; printf '%s\n' "$selection"; } > .config
+{ target_config; build_options; printf '%s\n' "$selection"; } > .config
 make defconfig
 
 for key in TARGET_mediatek_filogic_DEVICE_tenda_be12-pro TARGET_ROOTFS_INITRAMFS IPV6; do
@@ -39,10 +39,10 @@ while IFS= read -r option; do
   if [[ $option == "# "* ]]; then
     symbol=${option#"# "}
     symbol=${symbol%" is not set"}
-    ! grep -q "^$symbol=" .config || { echo "Kernel option still enabled: $symbol" >&2; exit 1; }
+    ! grep -q "^$symbol=" .config || { echo "Build option still enabled: $symbol" >&2; exit 1; }
   else
-    grep -Fqx -- "$option" .config || { echo "Kernel option not applied: $option" >&2; exit 1; }
+    grep -Fqx -- "$option" .config || { echo "Build option not applied: $option" >&2; exit 1; }
   fi
-done < <(kernel_config)
+done < <(build_options)
 "${INVENTORY[@]}" verify-config "$SOURCE" "${LISTS[@]}"
 ./scripts/diffconfig.sh
